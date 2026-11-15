@@ -1,10 +1,17 @@
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 const path = require('path');
 require('dotenv').config();
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+const MAX_TEXT_LENGTH = 5000;
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 // 初始化服務
 let googleTTS = null;
@@ -44,8 +51,35 @@ try {
 }
 
 // 中間件
-app.use(cors());
-app.use(express.json());
+// Railway 喺 proxy 後面，要信任第一層先攞到真實 IP 做 rate limit
+app.set('trust proxy', 1);
+// CSP 關閉：前端用 inline script 同外部字型／圖示
+app.use(helmet({ contentSecurityPolicy: false }));
+// 只容許 ALLOWED_ORIGINS 跨域 call API；同源嘅網頁本身唔受影響
+app.use(cors({ origin: ALLOWED_ORIGINS }));
+app.use(express.json({ limit: '50kb' }));
+
+const apiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { success: false, message: '請求太頻密，請一分鐘後再試' }
+});
+app.use('/api/', apiLimiter);
+
+// 限制文字長度，避免超大請求消耗 API 費用
+function rejectLongText(req, res, next) {
+  const { text } = req.body || {};
+  if (typeof text === 'string' && text.length > MAX_TEXT_LENGTH) {
+    return res.status(413).json({
+      success: false,
+      message: `文字太長，上限 ${MAX_TEXT_LENGTH} 字`
+    });
+  }
+  next();
+}
+app.use(['/api/v1/synthesize', '/api/v1/translate'], rejectLongText);
 app.use(express.static(path.join(__dirname, 'public')));
 
 // 日誌中間件
@@ -207,10 +241,11 @@ app.post('/api/v1/synthesize', async (req, res) => {
   } catch (error) {
     console.error('❌ TTS 錯誤:', error);
     
-    let errorMessage = error.message || '語音合成失敗';
-    if (error.message.includes('INVALID_ARGUMENT')) {
+    const rawMessage = error.message || '';
+    let errorMessage = '語音合成失敗，請稍後再試';
+    if (rawMessage.includes('INVALID_ARGUMENT')) {
       errorMessage = '語音參數無效，請檢查語音選擇';
-    } else if (error.message.includes('UNAUTHENTICATED')) {
+    } else if (rawMessage.includes('UNAUTHENTICATED')) {
       errorMessage = 'API 認證失敗，請檢查配置';
     }
     
@@ -268,7 +303,7 @@ app.post('/api/v1/translate', async (req, res) => {
     console.error('❌ 翻譯錯誤:', error);
     res.status(500).json({
       success: false,
-      message: error.message || '翻譯失敗'
+      message: '翻譯失敗'
     });
   }
 });
@@ -321,67 +356,10 @@ app.get('/api/v1/voices', async (req, res) => {
       language
     });
   } catch (error) {
+    console.error('❌ 語音列表錯誤:', error);
     res.status(500).json({
       success: false,
-      message: error.message
-    });
-  }
-});
-
-// 測試 Google 配置
-app.post('/api/v1/test-google', (req, res) => {
-  try {
-    if (!process.env.GOOGLE_SERVICE_ACCOUNT_KEY) {
-      return res.status(400).json({
-        success: false,
-        message: 'Google 服務帳戶金鑰未配置'
-      });
-    }
-
-    const credentials = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_KEY);
-    res.json({
-      success: true,
-      message: 'Google Cloud 配置正常',
-      projectId: credentials.project_id,
-      clientEmail: credentials.client_email
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: 'Google Cloud 配置錯誤',
-      error: error.message
-    });
-  }
-});
-
-// 測試 Azure 配置
-app.post('/api/v1/test-azure', async (req, res) => {
-  try {
-    if (!microsoftTTS?.isConfigured) {
-      return res.status(400).json({
-        success: false,
-        message: 'Azure 語音服務未配置',
-        details: {
-          hasKey: !!process.env.AZURE_SPEECH_KEY,
-          hasRegion: !!process.env.AZURE_SPEECH_REGION,
-          region: process.env.AZURE_SPEECH_REGION || 'not set'
-        }
-      });
-    }
-
-    // 測試獲取 token
-    await microsoftTTS.getAccessToken();
-    
-    res.json({
-      success: true,
-      message: 'Microsoft Azure TTS 配置正常',
-      region: microsoftTTS.region
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: 'Azure TTS 配置錯誤',
-      error: error.message
+      message: '無法取得語音列表'
     });
   }
 });

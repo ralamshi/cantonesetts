@@ -1002,12 +1002,14 @@
                 return;
             }
 
-            voices.forEach((voice, index) => {
+            // 保留仍然適用嘅聲音；轉語言或引擎後舊聲音唔喺列表就揀第一把
+            const voiceToSelect = voices.find(v => v.id === state.selectedVoice?.id) || voices[0];
+
+            voices.forEach((voice) => {
                 const voiceElement = createVoiceElement(voice);
                 elements.voiceGrid.appendChild(voiceElement);
-                
-                // Select first voice by default
-                if (index === 0 && !state.selectedVoice) {
+
+                if (voice === voiceToSelect) {
                     selectVoice(voice, voiceElement);
                 }
             });

@@ -3,6 +3,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const path = require('path');
+const { toSsmlBody, needsSsml } = require('./utils/ssml');
 require('dotenv').config();
 
 const app = express();
@@ -122,18 +123,19 @@ async function synthesizeWithGoogle(text, voice, language, rate, pitch, volume) 
   };
 
   const languageCode = languageMap[language];
-  const hasSSML = text.includes('<say-as');
-  
+  const useSsml = needsSsml(text);
+
+  // pitch 單位係半音，Google 接受 -20 至 +20，前端滑桿係 -10 至 +10，直接用
   const request = {
-    input: hasSSML ? { ssml: buildSSML(text, rate, pitch) } : { text: text },
+    input: useSsml ? { ssml: buildSSML(text, rate, pitch) } : { text: text },
     voice: {
       languageCode,
       name: voice
     },
     audioConfig: {
       audioEncoding: 'MP3',
-      speakingRate: hasSSML ? 1.0 : (rate || 1.0),
-      pitch: hasSSML ? 0 : ((pitch || 0) * 4),
+      speakingRate: useSsml ? 1.0 : (rate || 1.0),
+      pitch: useSsml ? 0 : (pitch || 0),
       volumeGainDb: volumeToDb(volume || 1.0)
     }
   };
@@ -144,16 +146,12 @@ async function synthesizeWithGoogle(text, voice, language, rate, pitch, volume) 
 
 // 構建 SSML
 function buildSSML(text, rate, pitch) {
-  if (text.trim().startsWith('<speak>')) {
-    return text;
-  }
-  
   const ratePercent = Math.round((rate - 1) * 100);
   const pitchSemitones = pitch || 0;
-  
+
   return `<speak>
     <prosody rate="${ratePercent >= 0 ? '+' : ''}${ratePercent}%" pitch="${pitchSemitones >= 0 ? '+' : ''}${pitchSemitones}st">
-      ${text}
+      ${toSsmlBody(text)}
     </prosody>
   </speak>`;
 }

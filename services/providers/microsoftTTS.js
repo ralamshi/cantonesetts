@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { toSsmlBody } = require('../../utils/ssml');
 
 class MicrosoftTTSClient {
   constructor() {
@@ -80,9 +81,8 @@ class MicrosoftTTSClient {
   }
 
   buildSSML(text, voice, rate, pitch, volume) {
-    const hasSSML = text.includes('<say-as');
     const ratePercent = Math.round((rate - 1) * 100);
-    const pitchHz = this.pitchToHz(pitch);
+    const pitchSemitones = pitch || 0;
     const volumeLevel = this.volumeToLevel(volume);
 
     // 根據語音判斷語言
@@ -96,17 +96,12 @@ class MicrosoftTTSClient {
     return `<speak version='1.0' xml:lang='${xmlLang}' xmlns='http://www.w3.org/2001/10/synthesis'>
       <voice name='${voice}'>
         <prosody rate="${ratePercent >= 0 ? '+' : ''}${ratePercent}%" 
-                 pitch="${pitchHz >= 0 ? '+' : ''}${pitchHz}Hz" 
+                 pitch="${pitchSemitones >= 0 ? '+' : ''}${pitchSemitones}st"
                  volume="${volumeLevel}">
-          ${text}
+          ${toSsmlBody(text)}
         </prosody>
       </voice>
     </speak>`;
-  }
-
-  pitchToHz(pitch) {
-    // 將半音轉換為 Hz 偏移
-    return Math.round(pitch * 50);
   }
 
   volumeToLevel(volume) {

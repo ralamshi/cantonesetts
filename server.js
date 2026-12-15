@@ -81,6 +81,45 @@ function rejectLongText(req, res, next) {
   next();
 }
 app.use(['/api/v1/synthesize', '/api/v1/translate'], rejectLongText);
+
+// 全站每日字數上限：就算有人用好多個 IP，每日費用都有封頂
+// 計數放喺記憶體，server 重啟會歸零（單一 instance 足夠）
+const DAILY_CHAR_LIMITS = {
+  synthesize: Number(process.env.DAILY_SYNTH_CHAR_LIMIT) || 200000,
+  translate: Number(process.env.DAILY_TRANSLATE_CHAR_LIMIT) || 100000
+};
+const dailyUsage = { date: '', synthesize: 0, translate: 0 };
+
+function todayInHongKong() {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Hong_Kong' });
+}
+
+function enforceDailyLimit(kind) {
+  return (req, res, next) => {
+    const { text } = req.body || {};
+    if (typeof text !== 'string') return next();
+
+    const today = todayInHongKong();
+    if (dailyUsage.date !== today) {
+      dailyUsage.date = today;
+      dailyUsage.synthesize = 0;
+      dailyUsage.translate = 0;
+    }
+
+    if (dailyUsage[kind] + text.length > DAILY_CHAR_LIMITS[kind]) {
+      console.warn(`⚠️  ${kind} 今日用量已滿：${dailyUsage[kind]}/${DAILY_CHAR_LIMITS[kind]}`);
+      return res.status(429).json({
+        success: false,
+        message: '今日用量已滿，請聽日再試'
+      });
+    }
+
+    dailyUsage[kind] += text.length;
+    next();
+  };
+}
+app.use('/api/v1/synthesize', enforceDailyLimit('synthesize'));
+app.use('/api/v1/translate', enforceDailyLimit('translate'));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // 日誌中間件

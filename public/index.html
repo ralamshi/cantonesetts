@@ -173,9 +173,59 @@
             box-shadow: 0 0 0 3px rgba(128, 216, 255, 0.3);
         }
 
-        /* 隱藏翻譯按鈕 */
-        .translate-btn {
-            display: none !important;
+        /* Translate Bar */
+        .translate-bar {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            margin-top: 0.75rem;
+        }
+
+        .translate-bar label {
+            font-weight: 700;
+            color: var(--light-text-color);
+        }
+
+        .translate-bar select {
+            padding: 0.5rem 0.75rem;
+            border: 2px solid var(--border-color);
+            border-radius: 12px;
+            background: var(--bg-color);
+            font-family: inherit;
+            font-size: 1rem;
+            color: var(--text-color);
+        }
+
+        .small-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            padding: 0.5rem 0.9rem;
+            border: none;
+            border-radius: 12px;
+            font-family: inherit;
+            font-size: 1rem;
+            font-weight: 700;
+            color: white;
+            cursor: pointer;
+            background: linear-gradient(45deg, var(--secondary-color), #76D7C4);
+        }
+
+        .small-btn.secondary {
+            background: var(--bg-color);
+            color: var(--text-color);
+            border: 2px solid var(--border-color);
+        }
+
+        .small-btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .small-btn img {
+            width: 20px;
+            height: 20px;
         }
 
         /* Magic Buttons */
@@ -478,9 +528,43 @@
             text-align: center;
         }
 
-        /* 隱藏翻譯相關區域 */
+        /* Translation Result */
         .translation-section {
-            display: none !important;
+            margin-top: 1rem;
+            padding: 1rem;
+            border: 2px dashed var(--secondary-color);
+            border-radius: var(--border-radius-md);
+            background: var(--bg-color);
+        }
+
+        .translation-section[hidden] {
+            display: none;
+        }
+
+        .translation-section h3 {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .translation-section h3 img {
+            width: 22px;
+            height: 22px;
+        }
+
+        .translation-result {
+            font-size: 1.15rem;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            word-break: break-word;
+            margin-bottom: 0.75rem;
+        }
+
+        .translation-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
         }
 
         /* Loading States */
@@ -624,22 +708,38 @@
                 <div class="text-input-section">
                     <div class="textarea-container">
                         <textarea id="main-textarea" class="main-textarea" placeholder="在這裡輸入文字..."></textarea>
-                        <!-- 翻譯按鈕已隱藏 -->
-                        <button class="translate-btn" id="translate-btn" style="display: none;">
-                            <img src="https://api.iconify.design/fluent-emoji-flat/globe-with-meridians.svg" alt="Translate">
+                    </div>
+                    <div class="translate-bar">
+                        <label for="translate-target">翻譯成：</label>
+                        <select id="translate-target">
+                            <option value="yue">廣東話</option>
+                            <option value="zh">普通話</option>
+                            <option value="en">English</option>
+                            <option value="ja">日本語</option>
+                            <option value="ko">한국어</option>
+                            <option value="de" selected>Deutsch</option>
+                        </select>
+                        <button class="small-btn" id="translate-btn">
+                            <img src="https://api.iconify.design/fluent-emoji-flat/globe-with-meridians.svg" alt="">
                             翻譯
                         </button>
                     </div>
                 </div>
 
-                <!-- 翻譯結果區域已隱藏 -->
-                <div class="translation-section" id="translation-section" style="display: none !important;">
+                <!-- Translation Result -->
+                <div class="translation-section" id="translation-section" hidden>
                     <h3>
-                      <img src="https://api.iconify.design/fluent-emoji-flat/check-mark.svg" alt="Translated">
-                      翻譯結果
+                        <img src="https://api.iconify.design/fluent-emoji-flat/check-mark.svg" alt="">
+                        翻譯結果（<span id="translation-lang"></span>）
                     </h3>
-                    <div class="translation-result" id="translation-result"></div>
-                    <div class="translation-hint">💡 點擊翻譯結果可將其放入文字框</div>
+                    <div class="translation-result" id="translation-result" lang=""></div>
+                    <div class="translation-actions">
+                        <button class="small-btn" id="speak-translation-btn">
+                            <img src="https://api.iconify.design/fluent-emoji-flat/speaker-high-volume.svg" alt="">
+                            <span id="speak-translation-label">讀出</span>
+                        </button>
+                        <button class="small-btn secondary" id="use-translation-btn">放入文字框</button>
+                    </div>
                 </div>
 
                 <!-- Magic Buttons -->
@@ -767,7 +867,8 @@
             selectedVoice: null,
             lastAudioBase64: null,
             isPlaying: false,
-            currentText: ''
+            currentText: '',
+            translation: null // { text, language }
         };
 
         // API Configuration
@@ -775,6 +876,7 @@
             baseURL: '/api/v1',
             endpoints: {
                 synthesize: '/synthesize',
+                translate: '/translate',
                 voices: '/voices'
             }
         };
@@ -890,7 +992,14 @@
             progressBar: document.getElementById('progress-bar'),
             currentTime: document.getElementById('current-time'),
             duration: document.getElementById('duration'),
-            audioElement: document.getElementById('audio-element')
+            audioElement: document.getElementById('audio-element'),
+            translateTarget: document.getElementById('translate-target'),
+            translateBtn: document.getElementById('translate-btn'),
+            translationSection: document.getElementById('translation-section'),
+            translationLang: document.getElementById('translation-lang'),
+            translationResult: document.getElementById('translation-result'),
+            speakTranslationBtn: document.getElementById('speak-translation-btn'),
+            useTranslationBtn: document.getElementById('use-translation-btn')
         };
 
         // Initialize App
@@ -935,6 +1044,11 @@
 
             // Download Button
             elements.downloadBtn.addEventListener('click', handleDownload);
+
+            // Translation
+            elements.translateBtn.addEventListener('click', handleTranslate);
+            elements.speakTranslationBtn.addEventListener('click', handleSpeakTranslation);
+            elements.useTranslationBtn.addEventListener('click', useTranslation);
 
             // Sliders
             elements.rateSlider.addEventListener('input', updateSliderValues);
@@ -1090,7 +1204,17 @@
                 return;
             }
 
-            setLoadingState(elements.speakBtn, true, '合成中...');
+            await synthesizeAndPlay({
+                text,
+                engine: state.currentEngine,
+                voiceId: state.selectedVoice.id,
+                language: state.currentLanguage
+            }, elements.speakBtn);
+        }
+
+        // 合成並播放；收聽同讀出翻譯共用
+        async function synthesizeAndPlay({ text, engine, voiceId, language }, button) {
+            setLoadingState(button, true, '合成中...');
             elements.downloadBtn.disabled = true;
             
             // Stop current playback and reset player
@@ -1105,10 +1229,10 @@
                         'Content-Type': 'application/json',
                     },
                     body: JSON.stringify({
-                        engine: state.currentEngine,
-                        text: text,
-                        voice: state.selectedVoice.id,
-                        language: state.currentLanguage,
+                        engine,
+                        text,
+                        voice: voiceId,
+                        language,
                         rate: parseFloat(elements.rateSlider.value),
                         pitch: parseFloat(elements.pitchSlider.value),
                         volume: parseFloat(elements.volumeSlider.value)
@@ -1144,8 +1268,87 @@
                 console.error('Synthesis error:', error);
                 showNotification(`語音合成失敗：${error.message}`, 'error');
             } finally {
-                setLoadingState(elements.speakBtn, false, '收聽');
+                setLoadingState(button, false);
             }
+        }
+
+        // Translation
+        async function handleTranslate() {
+            const text = elements.textarea.value.trim();
+            if (!text) {
+                showNotification('請先輸入要翻譯的文字！', 'warning');
+                return;
+            }
+
+            const from = state.currentLanguage;
+            const to = elements.translateTarget.value;
+            if (from === to) {
+                showNotification('原文同目標語言一樣，請揀另一個語言', 'warning');
+                return;
+            }
+
+            setLoadingState(elements.translateBtn, true, '翻譯中...');
+            try {
+                const response = await fetch(`${API_CONFIG.baseURL}${API_CONFIG.endpoints.translate}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text, from, to })
+                });
+                const data = await response.json();
+                if (!response.ok || !data.success) {
+                    throw new Error(data.message || '翻譯失敗');
+                }
+
+                state.translation = { text: data.translatedText, language: to };
+                const langName = LANGUAGE_CONFIG[to].name;
+                elements.translationLang.textContent = langName;
+                elements.translationResult.textContent = data.translatedText;
+                elements.translationResult.lang = to;
+                // 按鈕 loading 後會重建 innerHTML，所以每次重新搵 label
+                document.getElementById('speak-translation-label').textContent = `用${langName}讀出`;
+                elements.translationSection.hidden = false;
+            } catch (error) {
+                console.error('Translation error:', error);
+                showNotification(`翻譯失敗：${error.message}`, 'error');
+            } finally {
+                setLoadingState(elements.translateBtn, false);
+            }
+        }
+
+        // 揀讀翻譯用嘅聲：同語言就用已揀嘅聲，否則用目前引擎（冇就轉另一個引擎）嘅第一把聲
+        function pickVoiceFor(language) {
+            if (language === state.currentLanguage && state.selectedVoice) {
+                return { engine: state.currentEngine, voiceId: state.selectedVoice.id };
+            }
+            for (const engine of [state.currentEngine, 'google', 'microsoft']) {
+                const voice = VOICE_DATABASE[engine]?.[language]?.[0];
+                if (voice) return { engine, voiceId: voice.id };
+            }
+            return null;
+        }
+
+        async function handleSpeakTranslation() {
+            if (!state.translation) return;
+            const { text, language } = state.translation;
+            const choice = pickVoiceFor(language);
+            if (!choice) {
+                showNotification('呢個語言暫時冇聲音可用', 'warning');
+                return;
+            }
+            await synthesizeAndPlay({ text, language, ...choice }, elements.speakTranslationBtn);
+        }
+
+        function useTranslation() {
+            if (!state.translation) return;
+            const { text, language } = state.translation;
+            elements.textarea.value = text;
+            state.currentText = text;
+            if (language !== state.currentLanguage) {
+                changeLanguage(language);
+            }
+            elements.translationSection.hidden = true;
+            state.translation = null;
+            elements.textarea.focus();
         }
 
         // Download

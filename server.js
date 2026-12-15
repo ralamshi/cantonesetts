@@ -97,7 +97,7 @@ app.get('/health', (req, res) => {
     services: {
       googleTTS: googleTTS ? 'Ready' : 'Not configured',
       microsoftTTS: microsoftTTS?.isConfigured ? 'Ready' : 'Not configured',
-      translateService: translateService?.isConfigured ? 'Ready' : 'Local dictionary only'
+      translateService: translateService?.isConfigured ? 'Ready' : 'Not configured'
     }
   });
 });
@@ -279,10 +279,17 @@ app.post('/api/v1/translate', async (req, res) => {
 
     console.log(`🌐 翻譯請求: ${from} -> ${to} | "${text.substring(0, 50)}..."`);
 
-    if (!translateService) {
+    if (!translateService?.isConfigured) {
       return res.status(503).json({
         success: false,
         message: '翻譯服務未配置'
+      });
+    }
+
+    if (!translateService.isSupported(from) || !translateService.isSupported(to)) {
+      return res.status(400).json({
+        success: false,
+        message: '不支援呢個語言'
       });
     }
 
@@ -384,7 +391,7 @@ app.listen(PORT, () => {
   console.log('\n📋 服務狀態:');
   console.log(`  🔧 Google TTS: ${googleTTS ? '✅ 準備就緒' : '❌ 未配置'}`);
   console.log(`  🔧 Microsoft TTS: ${microsoftTTS?.isConfigured ? '✅ 準備就緒' : '❌ 未配置'}`);
-  console.log(`  🔧 翻譯服務: ${translateService?.isConfigured ? '✅ Google API' : '📚 本地詞典'}`);
+  console.log(`  🔧 翻譯服務: ${translateService?.isConfigured ? '✅ Google API' : '❌ 未配置'}`);
   console.log('\n🔗 可用端點:');
   console.log(`  📊 健康檢查: http://localhost:${PORT}/health`);
   console.log(`  🎤 語音合成: POST http://localhost:${PORT}/api/v1/synthesize`);

@@ -1,7 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
-const rateLimit = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const path = require('path');
 const { toSsmlBody, needsSsml } = require('./utils/ssml');
 require('dotenv').config();
@@ -60,11 +60,17 @@ app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: ALLOWED_ORIGINS }));
 app.use(express.json({ limit: '50kb' }));
 
+// 經 Cloudflare proxy 時，req.ip 會係 Cloudflare 嘅 IP；真正用家 IP 喺 CF-Connecting-IP
+function getClientIp(req) {
+  return req.get('cf-connecting-ip') || req.ip;
+}
+
 const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 20,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
   message: { success: false, message: '請求太頻密，請一分鐘後再試' }
 });
 app.use('/api/', apiLimiter);
